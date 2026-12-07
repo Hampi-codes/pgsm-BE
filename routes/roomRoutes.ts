@@ -1,17 +1,12 @@
 import express from "express";
-import {
-  getRoomsByPG,
-  createRoom,
-  updateRoom,
-  deleteRoom,
-} from "../controllers/roomController.js";
+import { updateRoom, updateBed, deleteRoom } from "../controllers/roomController.js";
 import { verifyToken } from "../middleware/authMiddleware.js";
 
+// Listing and creating rooms live under /api/pgs/:pgId
 const router = express.Router();
 
-router.get("/:pgId", getRoomsByPG);
-router.post("/", verifyToken, createRoom);
 router.put("/:id", verifyToken, updateRoom);
+router.put("/:id/beds/:bedId", verifyToken, updateBed);
 router.delete("/:id", verifyToken, deleteRoom);
 
 export default router;

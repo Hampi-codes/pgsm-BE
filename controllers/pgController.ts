@@ -1,6 +1,12 @@
 import { Request, Response } from "express";
 import PG from "../models/PG.js";
+import Room from "../models/Room.js";
+import RoomType from "../models/RoomType.js";
+import { refreshPGSummary } from "../utils/pgSummary.js";
 import cloudinary from "../config/cloudinary.js";
+import { expandMapLink } from "../utils/mapLink.js";
+import { parseFoodMenu } from "../utils/foodMenu.js";
+import { HttpError, sendError } from "../utils/httpError.js";
 
 interface CloudinaryUploadResult {
   secure_url: string;
@@ -28,6 +34,25 @@ async function uploadImagesToCloudinary(files: Express.Multer.File[]): Promise<s
   return urls;
 }
 
+// Everything else on a PG is derived or set by the server
+const EDITABLE_FIELDS = [
+  "name",
+  "location",
+  "googleMapEmbed",
+  "contactPhone",
+  "type",
+  "description",
+  "floors",
+  "roomsPerFloor",
+  "soldOutOverride",
+  "amenities",
+];
+
+const pickEditable = (body: Record<string, unknown> = {}) =>
+  Object.fromEntries(
+    EDITABLE_FIELDS.filter((key) => body[key] !== undefined).map((key) => [key, body[key]]),
+  );
+
 export const getAllPGs = async (req: Request, res: Response) => {
   try {
     const { pgTypes, amenities, sortBy, availability } = req.query;
@@ -50,7 +75,10 @@ export const getAllPGs = async (req: Request, res: Response) => {
         .map((a) => a.trim())
         .filter(Boolean);
       if (amenitiesArray.length) {
-        mongoFilter.amenities = { $all: amenitiesArray };
+        // Each one may belong to the PG or to any of its room types
+        mongoFilter.$and = amenitiesArray.map((amenity) => ({
+          $or: [{ amenities: amenity }, { roomAmenities: amenity }],
+        }));
       }
     }
 
@@ -68,6 +96,10 @@ export const getAllPGs = async (req: Request, res: Response) => {
     }
 
     const pgs = await PG.find(mongoFilter).sort(mongoSort);
+    // PGs without a rent go last when sorting by price
+    if (mongoSort.startingRent) {
+      pgs.sort((a, b) => Number(a.startingRent == null) - Number(b.startingRent == null));
+    }
     res.json(pgs);
   } catch (err: any) {
     res.status(500).json({ message: "Server error", error: err.message });
@@ -103,8 +135,11 @@ export const createPG = async (req: Request, res: Response) => {
         : [req.body.images];
     }
 
-    const pg = new PG({ ...req.body, images: imageUrls });
-    const saved = await pg.save();
+    const location = req.body.location && (await expandMapLink(req.body.location));
+    const pg = new PG({ ...pickEditable(req.body), location, images: imageUrls });
+    await pg.save();
+    await refreshPGSummary(String(pg._id));
+    const saved = await PG.findById(pg._id);
 
     res.status(201).json({
       success: true,
@@ -131,6 +166,14 @@ export const updatePG = async (req: Request, res: Response) => {
       });
     }
 
+    const floors = Number(req.body.floors);
+    if (floors && (await Room.exists({ pgId: existingPG._id, floor: { $gte: floors } }))) {
+      return res.status(409).json({
+        success: false,
+        message: "Remove the rooms on the upper floors before reducing the floor count",
+      });
+    }
+
     let imageUrls: string[] = [];
 
     if (req.body.existingImages) {
@@ -146,10 +189,11 @@ export const updatePG = async (req: Request, res: Response) => {
       imageUrls.push(...newImageUrls);
     }
 
-    const updateData = { ...req.body };
-    delete updateData.existingImages;
-    delete updateData.newImages;
+    const updateData: Record<string, any> = pickEditable(req.body);
     updateData.images = imageUrls;
+    if (updateData.location) {
+      updateData.location = await expandMapLink(updateData.location);
+    }
 
     const updated = await PG.findByIdAndUpdate(req.params.id, updateData, {
       new: true,
@@ -163,10 +207,12 @@ export const updatePG = async (req: Request, res: Response) => {
       });
     }
 
+    await refreshPGSummary(String(updated._id));
+
     res.status(200).json({
       success: true,
       message: "PG updated successfully",
-      data: updated,
+      data: await PG.findById(updated._id),
     });
   } catch (err: any) {
     res.status(400).json({
@@ -174,6 +220,22 @@ export const updatePG = async (req: Request, res: Response) => {
       message: "Failed to update PG",
       error: err.message,
     });
+  }
+};
+
+// Its own endpoint: updatePG replaces the images with whatever is sent
+export const updateFoodMenu = async (req: Request, res: Response) => {
+  try {
+    const menu = parseFoodMenu(req.body?.foodMenu);
+    const pg = await PG.findByIdAndUpdate(
+      req.params.id,
+      menu ? { $set: { foodMenu: menu } } : { $unset: { foodMenu: 1 } },
+      { new: true, runValidators: true },
+    );
+    if (!pg) throw new HttpError(404, "PG not found");
+    res.json(pg);
+  } catch (err) {
+    sendError(res, err);
   }
 };
 
@@ -187,6 +249,10 @@ export const deletePG = async (req: Request, res: Response) => {
       });
     }
 
+    await Promise.all([
+      Room.deleteMany({ pgId: pg._id }),
+      RoomType.deleteMany({ pgId: pg._id }),
+    ]);
     await PG.findByIdAndDelete(req.params.id);
     res.status(200).json({
       success: true,

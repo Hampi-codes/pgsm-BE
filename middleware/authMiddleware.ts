@@ -18,3 +18,10 @@ export const verifyToken = (req: AuthRequest, res: Response, next: NextFunction)
     res.status(403).json({ msg: "Invalid or expired token" });
   }
 };
+
+// For public reads that show more to a signed-in admin. A bad token is still
+// refused, so the client refreshes it instead of silently getting less.
+export const optionalAuth = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (!req.headers.authorization) return next();
+  verifyToken(req, res, next);
+};

@@ -5,8 +5,11 @@ import {
   createPG,
   updatePG,
   deletePG,
+  updateFoodMenu,
 } from "../controllers/pgController.js";
-import { verifyToken } from "../middleware/authMiddleware.js";
+import { verifyToken, optionalAuth } from "../middleware/authMiddleware.js";
+import { getRoomTypes, createRoomType } from "../controllers/roomTypeController.js";
+import { getRoomsByPG, createRoom, generateRooms } from "../controllers/roomController.js";
 import multer from "multer";
 
 const upload = multer({ storage: multer.memoryStorage() });
@@ -21,5 +24,12 @@ router.get("/:id", getPGById);
 router.post("/", verifyToken, upload.array("images", 10), createPG);
 router.put("/:id", verifyToken, upload.array("newImages", 10), updatePG);
 router.delete("/:id", verifyToken, deletePG);
+router.put("/:id/menu", verifyToken, updateFoodMenu);
+
+router.get("/:pgId/room-types", getRoomTypes);
+router.post("/:pgId/room-types", verifyToken, createRoomType);
+router.get("/:pgId/rooms", optionalAuth, getRoomsByPG);
+router.post("/:pgId/rooms", verifyToken, createRoom);
+router.post("/:pgId/rooms/generate", verifyToken, generateRooms);
 
 export default router;

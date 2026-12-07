@@ -6,6 +6,8 @@ import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import pgRoutes from "./routes/pgRoutes.js";
 import roomRoutes from "./routes/roomRoutes.js";
+import roomTypeRoutes from "./routes/roomTypeRoutes.js";
+import amenityRoutes from "./routes/amenityRoutes.js";
 
 // Load environment variables
 dotenv.config();
@@ -29,7 +31,15 @@ app.get("/", (req: express.Request, res: express.Response) => {
 app.use("/api/auth", authRoutes);   // Admin login/signup routes
 app.use("/api/pgs", pgRoutes);      // PGs CRUD
 app.use("/api/rooms", roomRoutes);  // Room CRUD
+app.use("/api/room-types", roomTypeRoutes);
+app.use("/api/amenities", amenityRoutes);
 
 // Start server
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+const PORT = process.env.PORT || 5001;
+app.listen(PORT, (error?: Error) => {
+  if (error) {
+    console.error("❌ Server failed to start:", error.message);
+    process.exit(1);
+  }
+  console.log(`🚀 Server running on port ${PORT}`);
+});
