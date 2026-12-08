@@ -1,6 +1,8 @@
 import express from "express";
 import {
-  loginAdmin,
+  login,
+  register,
+  updateProfile,
   updateAdminPassword,
   refreshToken
 } from "../controllers/authController.js";
@@ -8,7 +10,9 @@ import { verifyToken } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/login", loginAdmin);
+router.patch("/profile", verifyToken, updateProfile);
+router.post("/signup", register);
+router.post("/login", login);
 
 router.post("/refresh-token", refreshToken);
 

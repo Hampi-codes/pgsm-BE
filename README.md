@@ -1,125 +1,73 @@
-# PG Management System (PGMS) Backend
+# NestHub · PG marketplace API
 
-![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
-![Express](https://img.shields.io/badge/Express.js-000000?style=for-the-badge&logo=express&logoColor=white)
-![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
+This Express 5 and TypeScript API powers NestHub's public PG listings, owner workspaces, and super-admin review queue. MongoDB stores properties, room types, rooms with embedded beds, and user accounts. The frontend builds its 3D blueprint from the same floor, room, and bed inventory used to calculate listing availability.
 
-A robust and scalable backend for the Pay-and-Guest Management System (PGMS). This application provides a RESTful API to manage PG accommodations, room allocations, guest details, and administrative authentication.
+## Run locally
 
----
+Use Node.js 22.12+, npm, a MongoDB database, and Cloudinary credentials for property photo uploads. From the backend repository, run:
 
-## 🚀 Features
-
--   **Authentication**: Secure JWT-based authentication with access and refresh tokens.
--   **PG Management**: Full CRUD operations for managing multiple PG properties.
--   **Room Management**: Track room types, pricing, and availability.
--   **Media Handling**: Integrated with Cloudinary for seamless image uploads.
--   **Type Safety**: Built with TypeScript for enhanced developer experience and stability.
--   **Seeding**: Built-in scripts for initializing administrative accounts.
-
-## 🛠️ Tech Stack
-
--   **Runtime**: Node.js
--   **Framework**: Express.js (v5.x)
--   **Language**: TypeScript
--   **Database**: MongoDB with Mongoose ODM
--   **Auth**: JSON Web Tokens (JWT) & BcryptJS
--   **Storage**: Cloudinary (via Multer)
--   **Development**: `tsx` for execution and `nodemon` for watching changes.
-
----
-
-## 📁 Project Structure
-
-```text
-pg-backend/
-├── config/             # Database connection and Cloudinary setup
-├── controllers/        # Request handlers and business logic
-├── middleware/         # Auth guards and validation middleware
-├── models/             # Mongoose schemas and TypeScript types
-├── routes/             # API endpoint definitions
-├── scripts/            # Database seeding and utility scripts
-├── types/              # Global TypeScript declarations
-├── index.ts            # Entry point
-└── tsconfig.json       # TypeScript configuration
+```sh
+npm install
+cp .env.example .env
 ```
 
----
+| Setting | Purpose |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string, including the intended database |
+| `JWT_SECRET` | Secret used to sign and verify access and refresh tokens |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Cloudinary image uploads |
+| `PORT` | HTTP port, default `5001` |
+| `ADMIN_PASSWORD` | Set in the environment or local `.env` when seeding a new admin. Minimum eight characters. |
 
-## 🚦 Getting Started
+For a fresh database, confirm the super-admin email in [admin account configuration](config/adminAccount.ts), then run `npm run seed:admin`. The seed preserves an existing admin's password. Start development with `npm run dev` for TypeScript watch mode. For a production-style start, run `npm run build` followed by `npm start`. The start script serves compiled code from `dist/`, so rebuild and restart after changing routes.
 
-### Prerequisites
+Check the service at [the health endpoint](http://localhost:5001/) and public inventory at [the listings endpoint](http://localhost:5001/api/pgs).
 
--   Node.js (v18+)
--   MongoDB (Local instance or Atlas URI)
--   Cloudinary Account (for image management)
+## Ownership and publication
 
-### Installation
+Public signup creates an owner account. Email is the unique login identifier, passwords are hashed with bcrypt, and display names can repeat. An optional profile mobile number supplies the frontend's default PG contact. Protected requests use `Authorization: Bearer <access-token>`.
 
-1.  **Clone the repository**:
-    ```bash
-    git clone <repository-url>
-    cd pg-backend
-    ```
+Each PG belongs to one account. Room types and rooms belong to a PG, and bed management follows the parent property's permissions. Public listing queries include published PGs only. The owner and admin can preview private inventory. Public room responses omit resident names.
 
-2.  **Install dependencies**:
-    ```bash
-    npm install
-    ```
+| Action | Who can perform it | Result |
+| --- | --- | --- |
+| Create a PG | Signed-in owner or admin | Private draft |
+| Submit a draft | Owner of the PG or admin | Pending review, with an optional private remark of up to 500 characters |
+| Withdraw a submission | Owner of the PG or admin | Editable draft |
+| Return a submission | Admin | Editable draft with a required reason of up to 1,000 characters |
+| Approve a submission | Admin | Public listing |
 
-3.  **Configure Environment**:
-    Copy the example environment file and fill in your credentials:
-    ```bash
-    cp .env.example .env
-    ```
+Pending listings are locked for editing. Updates to an approved PG, its menu, and its inventory take effect immediately. The workspace endpoint restricts owners to their listings and supplies creator labels for published listings in the admin workspace.
 
-### Running the Application
+## Inventory and amenities
 
--   **Development Mode** (with hot reload):
-    ```bash
-    npm run dev
-    ```
+- Room types define beds per room, base rent per bed, and room amenities. Rooms can be created individually or generated across floors. The ground floor is floor zero.
+- Beds track vacancy, occupancy, and upcoming vacancy. A bed rent override takes precedence over the room override, then the room-type rent. Inventory changes refresh the PG's starting rent, sold-out status, and aggregated room amenities. Managers can also set a manual sold-out override.
+- PGs accept built-in and custom amenities. The private suggestions endpoint derives custom names from the signed-in owner's saved PGs. Published listings expose their selected amenities to visitors.
+- Each PG can store a weekly breakfast, lunch, and dinner menu. The frontend CSV importer uses the same menu update endpoint as manual edits.
 
--   **Build for Production**:
-    ```bash
-    npm run build
-    ```
+## API reference
 
--   **Start Production Server**:
-    ```bash
-    npm start
-    ```
+All paths below are relative to `/api`. Public reads of a specific PG or its inventory require the listing to be published unless the caller manages it.
 
--   **Seed Admin User**:
-    ```bash
-    npm run seed:admin
-    ```
+| Resource | Methods and paths |
+| --- | --- |
+| Accounts | `POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh-token`, `PATCH /auth/profile`, `POST /auth/update-password` |
+| Discovery | `GET /pgs`, `GET /pgs/:id`. List query parameters include `pgTypes`, `amenities`, `availability`, and `sortBy`. |
+| Workspace and review | `GET /pgs/workspace`, `POST /pgs/:id/review` |
+| Property management | `POST /pgs`, `PUT /pgs/:id`, `DELETE /pgs/:id`, `PUT /pgs/:id/menu` |
+| Room types | `GET` or `POST /pgs/:pgId/room-types`, `PUT` or `DELETE /room-types/:id` |
+| Rooms and beds | `GET` or `POST /pgs/:pgId/rooms`, `POST /pgs/:pgId/rooms/generate`, `PUT` or `DELETE /rooms/:id`, `PUT /rooms/:id/beds/:bedId` |
+| Amenities | `GET /amenities/pg`, `GET /amenities/room-type`, authenticated `GET /amenities/mine` |
 
----
+The review endpoint takes an `action` of `submit`, `withdraw`, `return`, or `approve`. For example, an owner can send:
 
-## 🔌 API Endpoints
+```json
+{"action": "submit", "remark": "The new floor and weekly menu are ready to review."}
+```
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Administrative login |
-| `GET` | `/api/pgs` | Get all PG properties |
-| `POST` | `/api/pgs` | Create a new PG property (Auth Required) |
-| `GET` | `/api/rooms` | Get room details |
+## Existing databases
 
-> Detailed documentation for all endpoints is available in the `routes/` directory.
+Startup backfills a missing admin email from the configured account and removes the legacy unique username index. It also assigns eligible legacy listings and published PGs with missing owner records to the super admin. Valid owner assignments are preserved. The migration runs against the database selected by `MONGO_URI`. See the [startup sequence](index.ts) and [published-owner repair](utils/repairPublishedOwners.ts).
 
----
-
-## 🛡️ Security
-
--   Password hashing using `bcryptjs`.
--   Protected routes via `authMiddleware`.
--   CORS enabled for secure cross-origin requests.
--   Environment variables for sensitive configuration.
-
----
-
-## 📄 License
-
-This project is licensed under the **ISC License**.
+The backend package uses the ISC license.
