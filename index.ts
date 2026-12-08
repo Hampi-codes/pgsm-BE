@@ -1,3 +1,6 @@
+import { ADMIN_EMAIL } from "./config/adminAccount.js";
+import User from "./models/User.js";
+import { repairPublishedOwners } from "./utils/repairPublishedOwners.js";
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
@@ -13,7 +16,20 @@ import amenityRoutes from "./routes/amenityRoutes.js";
 dotenv.config();
 
 // Connect to MongoDB
-connectDB();
+await connectDB();
+await User.init();
+await User.updateOne({role: "admin", email: null}, {$set: {email: ADMIN_EMAIL}});
+const indexes = await User.collection.indexes();
+for (const index of indexes) {
+  if (index.unique && index.key.username === 1 && Object.keys(index.key).length === 1 && index.name) {
+    try {
+      await User.collection.dropIndex(index.name);
+    } catch (error) {
+      if ((error as {code?: number}).code !== 27) throw error;
+    }
+  }
+}
+await repairPublishedOwners();
 
 // Initialize express app
 const app = express();

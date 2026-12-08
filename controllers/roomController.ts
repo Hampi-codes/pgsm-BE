@@ -41,7 +41,7 @@ export const getRoomsByPG = async (req: AuthRequest, res: Response) => {
       roomTypeId: { $exists: true },
     })
       // Visitors never receive tenant names
-      .select(req.user ? "" : "-beds.tenantName")
+      .select(res.locals.manager ? "" : "-beds.tenantName")
       .lean();
 
     rooms.sort(

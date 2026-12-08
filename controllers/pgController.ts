@@ -8,6 +8,8 @@ import { expandMapLink } from "../utils/mapLink.js";
 import { parseFoodMenu } from "../utils/foodMenu.js";
 import { HttpError, sendError } from "../utils/httpError.js";
 
+import { AuthRequest } from "../types/index.js";
+
 interface CloudinaryUploadResult {
   secure_url: string;
 }
@@ -57,7 +59,7 @@ export const getAllPGs = async (req: Request, res: Response) => {
   try {
     const { pgTypes, amenities, sortBy, availability } = req.query;
 
-    const mongoFilter: any = {};
+    const mongoFilter: any = { status: "published" };
 
     if (pgTypes) {
       const typesArray = String(pgTypes)
@@ -116,9 +118,9 @@ export const getPGById = async (req: Request, res: Response) => {
   }
 };
 
-export const createPG = async (req: Request, res: Response) => {
+export const createPG = async (req: AuthRequest, res: Response) => {
   try {
-    const existing = await PG.findOne({ name: req.body.name });
+    const existing = await PG.findOne({ name: req.body.name, owner: req.user!.id });
     if (existing) {
       return res
         .status(400)
@@ -136,7 +138,7 @@ export const createPG = async (req: Request, res: Response) => {
     }
 
     const location = req.body.location && (await expandMapLink(req.body.location));
-    const pg = new PG({ ...pickEditable(req.body), location, images: imageUrls });
+    const pg = new PG({ ...pickEditable(req.body), owner: req.user!.id, status: "draft", location, images: imageUrls });
     await pg.save();
     await refreshPGSummary(String(pg._id));
     const saved = await PG.findById(pg._id);
